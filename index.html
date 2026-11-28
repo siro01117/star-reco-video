@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>별자리 추천 영상</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #f6f6f3; --faint: #c4c4bc; --acc: #2457c5; --ease: cubic-bezier(.3,.7,.25,1); }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: "Noto Sans KR", sans-serif; }
+  body { background: var(--bg); transition: background-color .6s var(--ease); }
+  svg { width: 100vw; height: 100vh; display: block; user-select: none; white-space: pre; }
+  /* 순서: 빠질 것 흐려짐(0~.25s) → 남는 것 이동 · 모프(.05~.55s) → 새 것 등장(.3s~) */
+  g.el { transition: transform .5s var(--ease) .05s, opacity .35s; }
+  g.el.in { opacity: 0; }
+  g.el.out { opacity: 0; transition: opacity .25s; }
+  g.el.tip { transition: transform var(--tipdur, .45s) var(--ease), opacity .12s; }
+  g.el.outmove { opacity: 0; transition: transform .4s var(--ease), opacity .26s; }
+  g.sc { transform-box: fill-box; transition: transform .45s var(--ease); }
+  g.el.grow > g.sc { transform-origin: var(--o); }
+  g.el.grow.in > g.sc { transform: var(--from); }
+  g.el.lift.in > g.sc { transform: translateY(24px); }
+  g.el rect { transition: fill .3s, stroke .3s, width .5s var(--ease) .05s, height .5s var(--ease) .05s, rx .5s var(--ease); }
+  g.el path { transition: d .5s var(--ease) .05s, fill .3s, stroke .3s, stroke-width .4s, stroke-dashoffset .45s var(--ease); }
+  g.el text { transition: fill .3s; }
+  g.el.hdr, g.el.hdr * { transition: none; }
+  .nav { position: fixed; top: 50%; transform: translateY(-50%); font-size: 40px; color: var(--faint); pointer-events: none; transition: opacity .2s; mix-blend-mode: difference; }
+  #prev { left: 18px; } #next { right: 18px; }
+  #auto { position: fixed; left: 18px; bottom: 18px; height: 40px; padding: 0 16px; border: 2px solid var(--faint); border-radius: 20px;
+          background: none; color: #8a8a84; font: 700 15px "Noto Sans KR", sans-serif; cursor: pointer; }
+  #auto.on { border-color: var(--acc); color: var(--acc); }
+  body.dark #auto.on { border-color: #9db4e8; color: #9db4e8; }
+  #auto.hint { animation: pulse 1.6s ease-in-out 3; }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+  #key { position: fixed; right: 18px; bottom: 18px; font: 500 13px "Noto Sans KR", sans-serif; color: var(--faint); }
+  /* 처음 한 번 보이는 안내: 누르면 사라지고 바로 자동 재생 */
+  #guide { position: fixed; inset: 0; z-index: 10; background: rgba(12, 20, 48, .82); color: #f6f6f3; font-family: "Noto Sans KR", sans-serif; cursor: pointer; transition: opacity .3s; }
+  #guide.off { opacity: 0; pointer-events: none; }
+  #guide .zone { position: absolute; top: 0; bottom: 0; width: 30%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  #guide .zone.l { left: 0; border-right: 1px dashed rgba(246, 246, 243, .35); }
+  #guide .zone.r { right: 0; border-left: 1px dashed rgba(246, 246, 243, .35); }
+  #guide .zone b { font-size: clamp(32px, 5vw, 64px); font-weight: 500; line-height: 1; }
+  #guide .zone span { font-size: clamp(15px, 1.5vw, 22px); font-weight: 700; }
+  #guide .mid { position: absolute; left: 30%; right: 30%; top: 50%; transform: translateY(-50%); text-align: center; }
+  #guide .mid h1 { margin: 0 0 14px; font-size: clamp(22px, 2.6vw, 40px); font-weight: 700; }
+  #guide .mid p { margin: 0; font-size: clamp(14px, 1.3vw, 20px); font-weight: 500; color: #c8d5f3; }
+  #guide .btnhint { position: absolute; left: 18px; bottom: 70px; font-size: clamp(13px, 1.2vw, 18px); font-weight: 700; }
+  #guide .btnhint::after { content: ""; display: block; width: 2px; height: 22px; margin: 8px 0 0 28px; background: #f6f6f3; }
+  body.guiding #auto { z-index: 11; border-color: #f6f6f3; color: #f6f6f3; pointer-events: none; }
+</style>
+</head>
+<body>
+<svg id="svg" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid meet"></svg>
+<div class="nav" id="prev">‹</div><div class="nav" id="next">›</div>
+<button id="auto" class="hint">자동 넘김</button>
+<div id="key"></div>
+<div id="guide">
+  <div class="zone l"><b>‹</b><span>왼쪽을 누르면 이전 장면</span></div>
+  <div class="zone r"><b>›</b><span>오른쪽을 누르면 다음 장면</span></div>
+  <div class="mid"><h1>아무 곳이나 누르면 시작합니다</h1><p>음성에 맞춰 자동으로 넘어갑니다</p></div>
+  <div class="btnhint">이 버튼으로 자동 재생을 끌 수 있습니다</div>
+</div>
+<script>document.write('<script src="scenes.js?' + Date.now() + '"><\/script>');</script>
+<script>
+const NS = "http://www.w3.org/2000/svg", svg = document.getElementById("svg");
+const S = window.SCENES; let cur = -1, live = [], auto = false, audio = new Audio(), qi = 0, timer = null;
+const sig = d => d.replace(/[-\d.]+/g, "").replace(/\s+/g, "");
+const isSub = e => e.hdr && e.type === "text" && e.y === 956;
+
+/* 같은 개체로 볼 기준: 글자는 내용, 선 · 별은 이름 + 모양 구조, 상자는 이름 */
+function keyOf(e) {
+  if (e.type === "text") return "t|" + e.text + (e.hdr ? "|h" : "");
+  if (e.type === "vector") return "v|" + e.name + "|" + sig(e.path);
+  // 막대는 역할까지 같아야 같은 개체: 바닥에 선 본 막대끼리, 더한 몫 · 뺀 몫 조각은 같은 색 조각끼리만
+  if (e.name === "기둥") { const p = e.props || {}; return "r|기둥|" + (p.flat || "조각" + (p.fill || "")); }
+  return "r|" + e.name;
+}
+function mk(tag, at) { const n = document.createElementNS(NS, tag); for (const k in at) n.setAttribute(k, at[k]); return n; }
+const GROW = { "화살-오른": ["left", "scaleX(0)"], "화살-왼": ["right", "scaleX(0)"], "화살-아래": ["top", "scaleY(0)"], "기둥": ["bottom", "scaleY(0)"],
+               "목표": ["left", "scaleX(0)"], "지금 값": ["left", "scaleX(0)"] };   // 가로 계기는 왼쪽에서 채워진다
+function build(e) {
+  const g = mk("g", { class: "el" }), sc = mk("g", { class: "sc" }), p = e.props || {};
+  g.appendChild(sc); g._sc = sc;
+  if (e.hdr) g.classList.add("hdr");
+  if (e.type === "text") {
+    const t = mk("text", {}), lh = p.lineHeight, size = p.fontSize, al = p.textAlign;
+    const ax = al === "center" ? e.width / 2 : al === "right" ? e.width : 0;
+    t.setAttribute("text-anchor", al === "center" ? "middle" : al === "right" ? "end" : "start");
+    t.style.font = `${p.fontStyle === "Bold" ? 700 : 500} ${size}px "Noto Sans KR"`;
+    e.text.split("\n").forEach((l, i) => { const s = mk("tspan", { x: ax, y: i * lh + lh / 2 + size * 0.436 }); s.textContent = l; t.appendChild(s); });
+    sc.appendChild(t); g._s = t; g._ax = ax;
+    // 글자는 움직이지 않고 페이드로만 나타난다
+  } else if (e.type === "vector") {
+    const s = mk("path", {}); sc.appendChild(s); g._s = s;
+  } else {
+    const s = mk("rect", {}); sc.appendChild(s); g._s = s;
+    // 막대: 바닥선 위 막대는 아래에서 위로, 바닥선 아래(음수) 막대는 위에서 아래로 자란다.
+    // 빠진 몫(흐린 조각)은 자라지 않고 제자리에 나타난다: 원래 막대가 위에서 내려오며 그 자리를 드러낸다
+    const gone = e.name === "기둥" && (p.fill || "").toUpperCase() === "#C4C4BC";
+    const G = gone ? null : e.name === "기둥" && p.flat === "top" ? ["top", "scaleY(0)"]
+            : GROW[e.name] || (!e.hdr && e.height <= 6 && e.width > 40 ? ["left", "scaleX(0)"] : null);
+    if (gone) g.classList.add("still");
+    if (G) { g.classList.add("grow"); g.style.setProperty("--o", G[0]); g.style.setProperty("--from", G[1]); }
+  }
+  return g;
+}
+function paint(g, e) {
+  const p = e.props || {}, s = g._s;
+  g.style.transform = `translate(${e.x}px, ${e.y}px)`;
+  if (e.type === "text") {
+    if (g._base === undefined) g._base = p.fontSize;
+    const k = p.fontSize / g._base; g._sc.style.transformOrigin = "0 0"; g._sc.style.transformBox = "view-box";
+    g._sc.style.transform = k === 1 ? "" : `scale(${k})`;
+    s.style.fill = p.fill;
+    const al = p.textAlign, axn = al === "center" ? e.width / 2 : al === "right" ? e.width : 0;
+    const anc = al === "center" ? "middle" : al === "right" ? "end" : "start";
+    if (s.getAttribute("text-anchor") !== anc) {       // 정렬이 바뀌면 기준점을 0 으로 다시 잡는다
+      s.setAttribute("text-anchor", anc); for (const ts of s.children) ts.setAttribute("x", 0); g._ax = 0;
+    }
+    g.style.transform = `translate(${e.x + axn - g._ax * k}px, ${e.y}px)`; return;
+  }
+  if (e.type === "vector") {
+    s.setAttribute("d", e.path); s.style.d = `path("${e.path}")`;
+    s.style.fill = p.fill && p.fill !== "none" ? p.fill : "none";
+    s.style.stroke = p.stroke || "none"; s.style.strokeWidth = p.strokeWeight || 0;
+    s.style.strokeLinecap = "round"; s.style.strokeLinejoin = "round"; return;
+  }
+  const sw = p.stroke ? (p.strokeWeight || 2) : 0;
+  s.setAttribute("x", sw / 2); s.setAttribute("y", sw / 2);
+  s.style.width = Math.max(0, e.width - sw) + "px"; s.style.height = Math.max(0, e.height - sw) + "px";
+  s.style.rx = Math.max(0, Math.min((p.cornerRadius || 0) - sw / 2, (e.width - sw) / 2, (e.height - sw) / 2)) + "px";
+  s.style.fill = p.fill || "none"; s.style.stroke = p.stroke || "none"; s.style.strokeWidth = sw;
+  if (p.flat) { const r = parseFloat(s.style.rx) || 0;
+    s.style.height = Math.max(0, e.height + r) + "px"; s.setAttribute("y", p.flat === "top" ? -r : 0);
+    s.style.clipPath = p.flat === "top" ? `inset(${r}px 0 0 0)` : `inset(0 0 ${r}px 0)`; }
+}
+const dist = (a, b) => (a.name === "기둥" && Math.abs(a.x - b.x) > 8 ? 1e6 : 0) + Math.hypot(a.x - b.x, a.y - b.y) + (a.type === "text" || a.type === "vector" ? 0 : Math.abs((a.width || 0) - (b.width || 0)) + Math.abs((a.height || 0) - (b.height || 0)));
+
+function go(i, playAudio = true) {
+  if (i < 0 || i >= S.length || i === cur) return;
+  const sc = S[i], els = sc.els, used = new Set(), next = [];
+  // 바탕이 바뀌면 개체를 이어 붙이지 않는다 (장면이 바뀌는 자리)
+  const sameBg = cur >= 0 && S[cur].bg === sc.bg;
+  const match = new Map();
+  if (sameBg) {      // 같은 종류끼리 가까운 짝부터 맺는다 (그리는 순서대로 맺으면 옆 개체를 끌어다 쓴다)
+    // 1) 묶음(별자리 · 화살표 · 점선 · 아이콘)은 통째로: 종류와 조각 구성이 같은 묶음끼리 가까운 순으로 짝을 맺는다
+    const grp = (list, get) => { const m = new Map(); for (const it of list) { const e = get(it); if (!e.grp || e.hdr) continue; if (!m.has(e.grp)) m.set(e.grp, []); m.get(e.grp).push(it); } return [...m.values()]; };
+    const cen = (items, get) => { let x = 0, y = 0; for (const it of items) { x += get(it).x; y += get(it).y; } return [x / items.length, y / items.length]; };
+    const gsig = (items, get) => get(items[0]).grp.replace(/\d+$/, "") + "|" + items.map(it => keyOf(get(it))).join(",");
+    const og = grp(live, o => o.e), ng = grp(els, e => e), gp = [], gUsed = new Set(), gDone = new Set();
+    for (const n_ of ng) { const cn = cen(n_, e => e), sg = gsig(n_, e => e);
+      const kind = sg.split("|")[0], drawn = kind === "arw" || kind === "dl";
+      const same = og.filter(o_ => gsig(o_, o => o.e) === sg), only = !drawn && same.length === 1 && ng.filter(m_ => gsig(m_, e => e) === sg).length === 1;
+      for (const o_ of same) { const co = cen(o_, o => o.e);
+        let d = Math.hypot(cn[0] - co[0], cn[1] - co[1]);
+        if (drawn) d += Math.abs((n_[0].width || 0) - (o_[0].e.width || 0)) + Math.abs((n_[0].height || 0) - (o_[0].e.height || 0));
+        if (d < (drawn ? 2 : only ? 1400 : 300)) gp.push([d, n_, o_]); } }
+    gp.sort((x, y) => x[0] - y[0]);
+    for (const [, n_, o_] of gp) if (!gDone.has(n_) && !gUsed.has(o_)) { gDone.add(n_); gUsed.add(o_); n_.forEach((e, i) => { match.set(e, o_[i]); used.add(o_[i]); });
+      // 그 개체에 딸린 이름표(개체에 대한 자리가 그대로인 같은 글자)는 함께 옮겨 간다
+      const cn = cen(n_, e => e), co = cen(o_, o => o.e), dx = cn[0] - co[0], dy = cn[1] - co[1];
+      if (Math.hypot(dx, dy) > 2) for (const e of els) { if (e.type !== "text" || e.hdr || match.has(e)) continue;
+        const o = live.find(o => !used.has(o) && !o.e.hdr && o.e.type === "text" && o.e.text === e.text && Math.abs(o.e.x + o.e.width / 2 + dx - e.x - e.width / 2) < 60 && Math.abs(o.e.y + dy - e.y) < 60);
+        if (o) { match.set(e, o); used.add(o); } } }
+    // 1-2) 제자리에 그대로 있으면서 속만 달라진 묶음(빈 카드 → 채운 카드): 같은 조각은 그대로 두고 새 조각만 나타난다
+    for (const n_ of ng) { if (gDone.has(n_)) continue; const k0 = n_[0].grp.replace(/\d+$/, "");
+      if (k0 === "arw" || k0 === "dl") continue;
+      const o_ = og.find(o_ => !gUsed.has(o_) && o_[0].e.grp.replace(/\d+$/, "") === k0 && keyOf(o_[0].e) === keyOf(n_[0]) && Math.hypot(o_[0].e.x - n_[0].x, o_[0].e.y - n_[0].y) < 8);
+      if (!o_) continue; gDone.add(n_); gUsed.add(o_);
+      for (const e of n_) { const o = o_.find(o => !used.has(o) && keyOf(o.e) === keyOf(e) && Math.hypot(o.e.x - e.x, o.e.y - e.y) < 40); if (o) { match.set(e, o); used.add(o); } } }
+    // 2) 나머지 낱개 개체
+    const pairs = [], by = new Map();
+    for (const o of live) { if (o.e.grp && !o.e.hdr) continue; const k = keyOf(o.e); if (!by.has(k)) by.set(k, []); by.get(k).push(o); }
+    for (const e of els) { if (isSub(e) || (e.grp && !e.hdr)) continue; for (const o of by.get(keyOf(e)) || []) { const d = dist(o.e, e); const drawn = (e.type === "vector" && (!e.props.fill || e.props.fill === "none")) || e.name === "촉" || (e.name || "").startsWith("화살");
+        const isTxt = e.type === "text" && !e.hdr, sameSize = !isTxt || (o.e.props.fontSize === e.props.fontSize && o.e.props.textAlign === e.props.textAlign);
+        const lone = !isTxt && !drawn && (by.get(keyOf(e)) || []).length === 1 && els.filter(x => keyOf(x) === keyOf(e)).length === 1;   // 양쪽에 하나뿐인 칸은 멀어도 그대로 옮겨 간다
+        if (sameSize && d < (drawn || isTxt ? 2 : lone ? 900 : 240)) pairs.push([d, e, o]); } }
+    pairs.sort((x, y) => x[0] - y[0]);
+    for (const [, e, o] of pairs) if (!match.has(e) && !used.has(o)) { match.set(e, o); used.add(o); }
+  }
+  const tr = sameBg ? (sc.tr || (match.size === 0 ? "fade" : null)) : null,   // 이어지는 개체가 없으면 물러나고 올라오기
+         isBox = e => e.type !== "text" && e.type !== "vector";
+  const cx = e => e.x + (e.width || 0) / 2, cy = e => e.y + (e.height || 0) / 2;
+  const near = (e, list) => { let b = null, bd = 1e9; for (const o of list) { const d = Math.hypot(cx(o) - cx(e), cy(o) - cy(e)) + (o.type === e.type ? 0 : 300); if (d < bd) { bd = d; b = o; } } return b; };
+  // ── 등장 계획: 새 개체를 '단위'(묶음, 또는 칸 + 그 안 글자)로 모아 읽는 순서대로 세운다
+  //    빠질 것 0~200ms → 남는 것 이동 80~530ms → 새 단위가 차례로. 단위 안에서는 칸 → 그림 → 글자.
+  //    화살표 · 선은 길이에 맞춘 시간 동안 그려지고, 다음 단위는 그 끝이 닿을 즈음 나타난다
+  const startOf = new Map(), durOf = new Map();
+  {
+    const isNew = e => !e.hdr && !match.has(e), news = els.filter(isNew);
+    const stroke = e => e.type === "vector" && (!e.props.fill || e.props.fill === "none");
+    const boxOf = e => e.type !== "text" ? null : news.find(b => b !== e && b.type !== "text" && b.type !== "vector" && b.name !== "폰"
+        && e.x + e.width / 2 > b.x && e.x + e.width / 2 < b.x + b.width && e.y + (e.props.lineHeight || 0) / 2 > b.y && e.y + (e.props.lineHeight || 0) / 2 < b.y + b.height);
+    const uid = new Map(), units = new Map();
+    for (const e of news) if (e.type !== "text") uid.set(e, e.grp || e);
+    for (const e of news) if (e.type === "text") { const b = boxOf(e); uid.set(e, e.grp || (b ? uid.get(b) : e)); }
+    for (const e of news) { const k = uid.get(e); if (!units.has(k)) units.set(k, []); units.get(k).push(e); }
+    const ext = e => { if (e.type === "vector") { const v = (e.path.match(/-?\d+\.?\d*/g) || []).map(Number), xs = v.filter((_, i) => i % 2 === 0), ys = v.filter((_, i) => i % 2 === 1);
+        return [e.x + Math.min(...xs), e.y + Math.min(...ys), e.x + Math.max(...xs), e.y + Math.max(...ys)]; }
+      return [e.x, e.y, e.x + (e.width || 0), e.y + (e.type === "text" ? (e.props.lineHeight || 0) : (e.height || 0))]; };
+    const U = [...units.values()].map(items => { const b = items.map(ext);
+      const x0 = Math.min(...b.map(v => v[0])), y0 = Math.min(...b.map(v => v[1])), x1 = Math.max(...b.map(v => v[2])), y1 = Math.max(...b.map(v => v[3]));
+      const g0 = items[0].grp || "", arrow = g0.startsWith("arw"), line = !arrow && items.every(stroke);
+      return { items, x0, y0, x1, y1, arrow, line, len: Math.max(x1 - x0, y1 - y0) }; });
+    if (U.length) {
+      const W = Math.max(...U.map(u => u.x1)) - Math.min(...U.map(u => u.x0)), Hh = Math.max(...U.map(u => u.y1)) - Math.min(...U.map(u => u.y0));
+      const horiz = W >= Hh * 1.2, q = v => Math.round(v / 48);
+      U.sort((a, b) => horiz ? (q(a.x0) - q(b.x0) || a.y0 - b.y0) : (q(a.y0) - q(b.y0) || a.x0 - b.x0));
+      const leaving = live.some(o => !used.has(o) && !o.e.hdr), moving = [...match.keys()].some(e => !e.hdr);
+      let t = !sameBg ? 240 : (leaving ? 200 : 60) + (moving ? 140 : 0);
+      // 같은 종류는 한 번에: 개체들이 (읽는 순서로 아주 조금씩 어긋나며) 함께 나타난 뒤, 화살표 · 선이 함께 그려진다
+      const objs = U.filter(u => !u.arrow && !u.line), draws = U.filter(u => u.arrow || u.line), plan = [];
+      const og = Math.min(24, 160 / Math.max(1, objs.length)), dg = Math.min(40, 160 / Math.max(1, draws.length));
+      objs.forEach((u, i) => plan.push([u, t + i * og, 300]));
+      const t2 = t + (objs.length ? (objs.length - 1) * og + 260 : 0);
+      draws.forEach((u, i) => plan.push([u, t2 + i * dg, Math.round(Math.max(240, Math.min(560, u.len * 1.1)))]));
+      const k = 1, t0 = t;
+      for (const [u, st, d] of plan) for (const e of u.items) {
+        const inner = u.arrow || u.line ? 0 : e.type === "text" ? 130 : (e.type === "vector" || u.items[0] !== e) && u.items.length > 1 ? 50 : 0;
+        startOf.set(e, Math.round(t0 + (st - t0) * k + inner)); durOf.set(e, d);
+      }
+    }
+  }
+  const fresh = new Set();
+  for (const e of els) {
+    const o = match.get(e);
+    if (o) { paint(o.g, e); o.e = e; next.push(o); continue; }
+    const g = build(e);
+    fresh.add(g);
+    if (e.hdr) { paint(g, e); svg.appendChild(g); next.push({ g, e }); continue; }   // 자막 · 머리 줄은 바로 바뀜
+    g.classList.add("in"); paint(g, e);
+    const fin = g.style.transform, isLine = e.type === "vector" && (!e.props.fill || e.props.fill === "none") && e.name !== "촉";
+    // 들어오는 모션: 주제가 바뀌면 옆에서, 그림이 바뀌면 아래에서 크게, 보통은 살짝 올라오며. 선 · 화살표 · 막대는 제 방식(긋기 · 자라기)
+    const body = e.name === "촉" && e.grp ? els.find(b => b.grp === e.grp && (b.name || "").startsWith("화살") && !match.has(b)) : null;
+    let off = body ? (body.name === "화살-오른" ? [-body.width, 0] : body.name === "화살-왼" ? [body.width, 0] : [0, -body.height])
+            : (isLine || g.classList.contains("grow") || g.classList.contains("still") || e.name === "촉") ? null       // 선 · 화살표 · 막대는 어떤 전환에서도 제자리에서 그려진다
+            : tr === "push" ? [120, 0] : null;   // 아래에서 올라오는 모션은 없다: 칸과 그 안 글자는 제자리에서 함께 페이드. 주제가 바뀔 때만 그림 전체가 옆에서 들어온다
+    if (body) g.classList.add("tip");
+    if (off) { g.style.transition = "none"; g.style.transform = `translate(${off[0]}px, ${off[1]}px) ${fin}`; }
+    const s = g._s, line = e.type === "vector" && (!e.props.fill || e.props.fill === "none") && e.name !== "촉";
+    svg.appendChild(g);
+    if (line) { const L = Math.ceil(s.getTotalLength()) + 2; s.style.transition = "none"; s.style.strokeDasharray = L; s.style.strokeDashoffset = L; }
+    next.push({ g, e });
+    const delay = startOf.get(e) ?? 240, dur = durOf.get(e) || 300;
+    if (line) g._dur = dur;
+    if (g.classList.contains("grow") && (e.name || "").startsWith("화살")) g._sc.style.transitionDuration = dur + "ms";
+    if (body) g.style.setProperty("--tipdur", dur + "ms");
+    g.getBoundingClientRect();
+    setTimeout(() => {
+      if (line) { s.style.transition = `stroke-dashoffset ${g._dur}ms var(--ease)`; s.style.strokeDashoffset = 0; setTimeout(() => { s.style.strokeDasharray = "none"; s.style.transition = ""; }, g._dur + 80); }
+      if (off) { g.style.transition = ""; g.style.transform = fin; }
+      g.classList.remove("in");
+    }, delay);
+  }
+  // 새 개체만 그리는 순서에 맞는 자리로 끼워 넣는다
+  for (let i = next.length - 1, ref = null; i >= 0; i--) { const g = next[i].g; if (fresh.has(g) && g.nextSibling !== ref) svg.insertBefore(g, ref); ref = g; }
+  for (const o of live) if (!used.has(o)) {
+    if (o.e.hdr && sameBg) { o.g.remove(); continue; }
+    let mv = null;
+    if (tr === "push") mv = [-120, 0];
+    if (mv) { o.g.classList.add("outmove"); o.g.style.transform = `translate(${mv[0]}px, ${mv[1]}px) ${o.g.style.transform}`; setTimeout(() => o.g.remove(), 460); continue; }
+    o.g.classList.add("out"); setTimeout(() => o.g.remove(), 300);
+  }
+  live = next; cur = i;
+  document.body.style.backgroundColor = sc.bg || "#f6f6f3";
+  document.body.classList.toggle("dark", (sc.bg || "#f6f6f3") !== "#F6F6F3" && (sc.bg || "") !== "#f6f6f3");
+  document.getElementById("prev").style.opacity = i > 0 ? 1 : 0;
+  document.getElementById("next").style.opacity = i < S.length - 1 ? 1 : 0;
+  document.getElementById("key").textContent = sc.key;
+  try { history.replaceState(null, "", "#" + sc.key); } catch (_) {}
+  if (playAudio) play(); else { audio.pause(); clearTimeout(timer); }
+}
+function play() { clearTimeout(timer); audio.pause(); qi = 0; playNext(); }
+function playNext() {
+  const a = S[cur].audio;
+  if (qi >= a.length) { if (auto) timer = setTimeout(() => go(cur + 1), a.length ? 250 : (S[cur].hold || 1500)); return; }
+  audio.src = a[qi++]; audio.play().catch(() => {});
+}
+audio.addEventListener("ended", playNext);
+/* 자동 점검(웹드라이버)이나 주소에 ?mute 가 붙으면 소리 없이 */
+if (navigator.webdriver || /[?&]mute/.test(location.search)) audio.muted = true;
+try { if (localStorage.getItem("mute") === "1") audio.muted = true; } catch (_) {}
+
+const autoBtn = document.getElementById("auto");
+autoBtn.addEventListener("click", ev => {
+  ev.stopPropagation(); auto = !auto; autoBtn.classList.toggle("on", auto); autoBtn.classList.remove("hint");
+  autoBtn.textContent = auto ? "자동 넘김 켜짐" : "자동 넘김";
+  if (auto) play(); else clearTimeout(timer);
+});
+addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") go(cur + 1); else if (e.key === "ArrowLeft") go(cur - 1);
+  else if (e.key === " ") { e.preventDefault(); autoBtn.click(); }
+});
+addEventListener("click", e => { const x = e.clientX / innerWidth; if (x > .7) go(cur + 1); else if (x < .3) go(cur - 1); });
+let sx = null;
+addEventListener("touchstart", e => sx = e.touches[0].clientX, { passive: true });
+addEventListener("touchend", e => { if (sx === null) return; const d = e.changedTouches[0].clientX - sx; if (Math.abs(d) > 50) go(cur + (d < 0 ? 1 : -1)); sx = null; });
+
+const Q = new URLSearchParams(location.search);
+if (Q.get("rec")) {
+  // 녹화: from 장면 바로 앞 장면을 멈춘 채 깔아 두고, __start() 가 불리면 from 부터 to 까지 시간표대로 넘긴다
+  for (const id of ["prev", "next", "auto", "key"]) document.getElementById(id).style.display = "none";
+  const a = +Q.get("from") || 0, b = Q.has("to") ? +Q.get("to") : S.length - 1;
+  audio.muted = true; go(Math.max(0, a - 1), false);
+  window.__ready = true; window.__done = false;
+  window.__start = () => { const t0 = performance.now(); let acc = 0;
+    const stepTo = i => { if (i > b) { window.__done = true; return; }
+      if (i !== cur) go(i, false); acc += S[i].dur; setTimeout(() => stepTo(i + 1), Math.max(0, t0 + acc - performance.now())); };
+    if (a === 0) { acc = 0; stepTo(0); } else stepTo(a); return t0; };
+  document.getElementById("guide").remove();
+} else {
+const h = decodeURIComponent(location.hash.slice(1)), start = Math.max(0, S.findIndex(s => s.key === h));
+go(start, false);
+const guide = document.getElementById("guide"); document.body.classList.add("guiding");
+const begin = ev => { if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  if (guide.classList.contains("off")) return;
+  guide.classList.add("off"); document.body.classList.remove("guiding"); setTimeout(() => guide.remove(), 350);
+  auto = true; autoBtn.classList.add("on"); autoBtn.classList.remove("hint"); autoBtn.textContent = "자동 넘김 켜짐"; play(); };
+guide.addEventListener("click", begin);
+addEventListener("keydown", e => { if (!guide.classList.contains("off") && (e.key === " " || e.key === "Enter")) { e.stopImmediatePropagation(); begin(e); } }, true);
+}
+addEventListener("hashchange", () => { const k = decodeURIComponent(location.hash.slice(1)), i = S.findIndex(s => s.key === k); if (i >= 0 && i !== cur) go(i, false); });
+</script>
+</body>
+</html>
